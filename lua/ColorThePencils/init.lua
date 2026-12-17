@@ -1,10 +1,20 @@
 local m = {}
-local cp = require("ColorThePencils.color_picker")
-local tp = require("ColorThePencils.transparency_picker")
+local storage = require("ColorThePencils.storage")
+require("ColorThePencils.color_picker")
+require("ColorThePencils.transparency_picker")
 
+local DEFAULT_COLOR = "gruvbox"
 
-local current_color = read_color_file() or "gruvbox"
-vim.cmd.colorscheme(current_color)
+-- Apply a colorscheme without crashing startup if it's missing
+local function apply(color)
+    return pcall(vim.cmd.colorscheme, color)
+end
+
+-- Load the last color picked with :ColorWhichPencils
+local saved = storage.load()
+if not (saved and apply(saved)) then
+    apply(DEFAULT_COLOR)
+end
 
 vim.api.nvim_create_user_command('ColorWhichPencils', function()
     ColorWhichPencils()

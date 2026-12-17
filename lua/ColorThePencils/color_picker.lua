@@ -1,69 +1,59 @@
-local telescope = require('telescope')
 local pickers = require "telescope.pickers"
 local finders = require "telescope.finders"
-local sorters = require('telescope.sorters')
 local actions = require('telescope.actions')
 local action_state = require('telescope.actions.state')
 local conf = require("telescope.config").values
+local storage = require("ColorThePencils.storage")
 
-
-function write_color_file(buffer)
-    local file_to_write = io.open("lua/ColorThePencils/last_color.txt","w")
-
-    if file_to_write then
-        file_to_write:write(buffer)
-        file_to_write:close()
-    else
-        print("Error finding file!!")
-    end
-end
-
-function read_color_file()
-    local file_to_read = io.open("lua/ColorThePencils/last_color.txt","r")
-
-    if file_to_read then
-        local color = file_to_read:read("*all")
-        file_to_read:close()
-        return color
-    else
-        print("Error finding file!!")
-    end
-    return nil
+local function apply(color)
+    pcall(vim.cmd.colorscheme, color)
 end
 
 local colorwhichpencils = function (opts)
     opts = opts or {}
- 
-    local function colorthempencils(sel)
-        write_color_file(sel[1])
-        read_color_file()
-        vim.cmd('colorscheme ' .. sel[1])
-    end
-    local function next_color(bufnr)
-        actions.move_selection_next(bufnr)
-        local selected = action_state.get_selected_entry()
-        colorthempencils(selected)
-    end
-    local function prev_color(bufnr)
-        actions.move_selection_previous(bufnr)
-        local selected = action_state.get_selected_entry()
-        colorthempencils(selected)
-    end
 
+    -- Remember what we started with so cancelling can put it back
+    local original = vim.g.colors_name
+    local confirmed = false
+
+    -- Preview: switch colors while moving through the list, without saving
+    local function preview(bufnr, move)
+        move(bufnr)
+        local selected = action_state.get_selected_entry()
+        if selected then
+            apply(selected[1])
+        end
+    end
+    local function next_color(bufnr) preview(bufnr, actions.move_selection_next) end
+    local function prev_color(bufnr) preview(bufnr, actions.move_selection_previous) end
 
     pickers.new(opts, {
         prompt_title = "Choose Which Pencil",
         finder = finders.new_table(vim.fn.getcompletion("", "color")),
         sorter = conf.generic_sorter(opts),
         attach_mappings = function(bufnr, map)
+            -- Enter: apply and save, so it's used next time Neovim opens
             actions.select_default:replace(function()
-                actions.close(bufnr)
                 local selection = action_state.get_selected_entry()
-                colorthempencils(selection)
-                current_color = selection
+                confirmed = true
+                actions.close(bufnr)
+                if selection then
+                    apply(selection[1])
+                    storage.save(selection[1])
+                end
             end)
-            map( "i", "<Down>", next_color)
-            map( "i", "<Up>", prev_color)
+
+            -- Esc / Ctrl-c: go back to the color you had before opening the picker
+            actions.close:enhance({
+                post = function()
+                    if not confirmed and original then
+                        apply(original)
+                    end
+                end,
+            })
+
+            map("i", "<Down>", next_color)
+            map("i", "<Up>", prev_color)
 
             return true
         end,
@@ -79,5 +69,3 @@ end
 function ColorWhichPencils()
     colorwhichpencils()
 end
-
-
